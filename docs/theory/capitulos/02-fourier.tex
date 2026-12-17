@@ -1,3 +1,300 @@
 \chapter{Fourier en tiempo discreto}\label{cap:fourier}
 
-\enproceso{La DFT como cambio de base en $\C^N$ (de la tesis), con más cuidado: linealidad, desplazamiento, teorema de convolución, Parseval, periodicidad implícita, muestreo y aliasing, y la FFT para cualquier $N$ (no solo potencias de 2).}
+El \cref{cap:sonido} describió los sonidos como sumas de sinusoides. Este capítulo da las
+herramientas para encontrar esas sinusoides en una señal muestreada: el teorema de muestreo, que
+dice qué se conserva al pasar al mundo discreto; la transformada de Fourier en tiempo discreto
+(TFTD), que usa el \cref{cap:ventanas}; y la transformada discreta de Fourier (DFT), que es lo que
+la computadora calcula, con su algoritmo rápido, la FFT. Las propiedades de la DFT de la
+\cref{sec:propiedades} se usan en todo el resto del documento.
+
+\section{Muestrear}
+
+Para una señal $x:\R\to\C$ integrable, su \emph{transformada de Fourier} es
+\[
+  \hat x(f)=\int_{-\infty}^{\infty}x(t)\,\e^{-2\pi\iu ft}\dd t ,
+\]
+y, si $\hat x$ también es integrable, $x(t)=\int\hat x(f)\,\e^{2\pi\iu ft}\dd f$. Una señal es
+\emph{de banda limitada} a $B$ si $\hat x(f)=0$ para $|f|>B$. Muestrear a $\Fs$ es quedarse con
+$x[n]=x(n/\Fs)$, $n\in\Z$.
+
+\begin{proposicion}[Periodización]\label{prop:periodizacion}
+Si $x$ es suficientemente regular,\footnote{Basta, por ejemplo, que $x$ y $\hat x$ decaigan como
+$(1+|t|)^{-2}$ y $(1+|f|)^{-2}$, de modo que la fórmula de sumación de Poisson sea válida.} entonces
+\[
+  \sum_{n\in\Z}x[n]\,\e^{-2\pi\iu fn/\Fs}=\Fs\sum_{j\in\Z}\hat x\bigl(f-j\Fs\bigr).
+\]
+\end{proposicion}
+
+\begin{proof}
+El lado derecho es una función de $f$ periódica de periodo $\Fs$. Su $n$-ésimo coeficiente de
+Fourier en $[0,\Fs)$ es
+\[
+  \frac{1}{\Fs}\int_0^{\Fs}\Fs\sum_j\hat x(f-j\Fs)\,\e^{2\pi\iu fn/\Fs}\dd f
+  =\int_{\R}\hat x(f)\,\e^{2\pi\iu fn/\Fs}\dd f=x(n/\Fs)=x[n],
+\]
+pegando los intervalos $[j\Fs,(j+1)\Fs)$ en uno solo. Una función periódica regular es igual a su
+serie de Fourier, y esa serie es el lado izquierdo.
+\end{proof}
+
+El lado izquierdo depende solo de las muestras. La proposición dice entonces que \textbf{las
+muestras ven el espectro de la señal sumado con todas sus copias desplazadas por múltiplos de
+$\Fs$}. Si las copias no se traslapan, no se pierde nada:
+
+\begin{teorema}[Muestreo, Whittaker–Kotelnikov–Shannon]\label{teo:muestreo}
+Si $x$ es de banda limitada a $B<\Fs/2$, entonces
+\[
+  x(t)=\sum_{n\in\Z}x[n]\,\mathrm{sinc}(\Fs t-n),\qquad
+  \mathrm{sinc}(u)=\frac{\sin\pi u}{\pi u} .
+\]
+\end{teorema}
+
+\begin{proof}
+Como $B<\Fs/2$, en el intervalo $|f|<\Fs/2$ solo la copia $j=0$ es distinta de cero, y la
+\cref{prop:periodizacion} da $\hat x(f)=\frac{1}{\Fs}\sum_n x[n]\,\e^{-2\pi\iu fn/\Fs}$ ahí (y
+$\hat x=0$ fuera). Sustituyendo en la fórmula de inversión,
+\[
+  x(t)=\int_{-\Fs/2}^{\Fs/2}\frac{1}{\Fs}\sum_n x[n]\,\e^{2\pi\iu f(t-n/\Fs)}\dd f
+      =\sum_n x[n]\,\frac{\sin\bigl(\pi\Fs(t-n/\Fs)\bigr)}{\pi\Fs(t-n/\Fs)},
+\]
+que es la fórmula del enunciado.
+\end{proof}
+
+A $\Fs/2$ se le llama la \emph{frecuencia de Nyquist}. Con $\Fs=48\,000\Hz$ es $24\,\mathrm{kHz}$,
+por encima de todo lo audible. La fórmula del teorema no es solo teórica: es la base del
+remuestreador de banda limitada de Fourierizer, que lee una señal en instantes no enteros
+(\cref{cap:transformaciones}).
+
+\paragraph{Aliasing.} Si la señal tiene contenido por encima de $\Fs/2$, las copias se traslapan y
+una frecuencia $f$ es indistinguible de $f-j\Fs$ para todo $j$. Para señales reales, eso significa
+que $f$ ``se refleja'' en Nyquist y aparece en
+\[
+  f_{\text{alias}}=\bigl|f-j^*\Fs\bigr|,\qquad j^*=\text{el entero más cercano a }f/\Fs .
+\]
+A $48\,\mathrm{kHz}$, una parcial de $30\,\mathrm{kHz}$ aparece en $18\,\mathrm{kHz}$ (\cref{fig:aliasing}).
+El aliasing no se puede quitar después de muestrear: hay que evitarlo \emph{antes}, con un filtro
+pasabajas. Así lo hacen los convertidores de una interfaz de audio, y así lo hace el remuestreador
+de Fourierizer.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{generated/aliasing.pdf}
+  \caption{Dos cosenos, de $30\,\mathrm{kHz}$ y de $18\,\mathrm{kHz}$, muestreados a
+  $48\,\mathrm{kHz}$. Sus muestras son idénticas: después de muestrear, no hay manera de saber
+  cuál de los dos era.}
+  \label{fig:aliasing}
+\end{figure}
+
+\begin{estudio}
+El aliasing suena como parciales que no tienen relación con la nota y que se mueven \emph{al
+revés}: si la nota sube, la parcial reflejada baja. Aparece en dos lugares de un instrumento como
+Fourierizer. El primero es al transponer hacia arriba con \emph{Tape}: subir una octava duplica
+todas las frecuencias, y lo que estaba entre $12$ y $24\,\mathrm{kHz}$ se pasa de Nyquist
+(\cref{cap:instrumento}). El segundo es al usar sonidos con mucho contenido agudo, como platillos,
+ruido o sintetizadores ásperos. Si oyes ``chirridos'' metálicos en notas agudas, baja el registro
+o filtra los agudos de la fuente.
+\end{estudio}
+
+\section{La transformada de Fourier en tiempo discreto}
+
+Para una sucesión $x[n]$ de energía finita, su TFTD es
+\[
+  X(\theta)=\sum_{n\in\Z}x[n]\,\e^{-\iu\theta n},\qquad \theta\in[-\pi,\pi),
+\]
+con inversa $x[n]=\frac{1}{2\pi}\int_{-\pi}^{\pi}X(\theta)\,\e^{\iu\theta n}\dd\theta$. La
+variable $\theta$ es una frecuencia \emph{normalizada}, en radianes por muestra. Se pasa a hertz con
+\[
+  \theta=2\pi f/\Fs ,
+\]
+de modo que $\theta=\pi$ es la frecuencia de Nyquist. La TFTD es la
+\cref{prop:periodizacion} vista desde las muestras: es periódica de periodo $2\pi$, y en
+$|\theta|<\pi$ coincide (salvo el factor $\Fs$) con el espectro de la señal continua, si no hubo
+aliasing. El \cref{cap:ventanas} la usa para estudiar la forma de cada ventana.
+
+\section{La DFT como cambio de base}
+
+Una computadora no puede guardar una sucesión infinita ni evaluar una función de $\theta$
+continua. Trabaja con bloques de $N$ muestras, es decir, con vectores de $\C^N$, y con $N$
+frecuencias. La base adecuada son las sinusoides que caben un número entero de veces en el bloque.
+
+\begin{proposicion}[Ortogonalidad]\label{prop:ortogonalidad}
+Los vectores $e_k\in\C^N$, $e_k[n]=\e^{2\pi\iu kn/N}$ con $k=0,\dots,N-1$, cumplen
+\[
+  \langle e_k,e_l\rangle=\sum_{n=0}^{N-1}e_k[n]\,\overline{e_l[n]}=N\,\delta_{kl}.
+\]
+En particular, son una base ortogonal de $\C^N$.
+\end{proposicion}
+
+\begin{proof}
+$\langle e_k,e_l\rangle=\sum_{n=0}^{N-1}q^n$ con $q=\e^{2\pi\iu(k-l)/N}$. Si $k=l$, $q=1$ y la
+suma vale $N$. Si no, $q\neq1$ y $q^N=1$, así que la suma geométrica vale $(1-q^N)/(1-q)=0$. Son
+$N$ vectores ortogonales no nulos en un espacio de dimensión $N$: son una base.
+\end{proof}
+
+\begin{definicion}
+La \emph{transformada discreta de Fourier} de $x\in\C^N$ es el vector de sus coordenadas en esa
+base, sin normalizar:
+\[
+  X[k]=\langle x,e_k\rangle=\sum_{n=0}^{N-1}x[n]\,\e^{-2\pi\iu kn/N},\qquad k=0,\dots,N-1,
+\]
+y su inversa es
+\[
+  x[n]=\frac1N\sum_{k=0}^{N-1}X[k]\,\e^{2\pi\iu kn/N}.
+\]
+\end{definicion}
+
+La inversa es la expansión de $x$ en la base ortogonal: $x=\sum_k\frac{\langle x,e_k\rangle}{\|e_k\|^2}e_k$
+con $\|e_k\|^2=N$. En forma matricial, $X=F_Nx$ con $(F_N)_{kn}=\e^{-2\pi\iu kn/N}$, y la
+\cref{prop:ortogonalidad} dice que $F_N^{*}F_N=NI$: salvo el factor $\sqrt N$, \textbf{la DFT es
+una rotación de $\C^N$}. No crea ni destruye información; solo describe el mismo vector en otras
+coordenadas. Ese es el sentido preciso de ``ver el sonido en frecuencia''.
+
+Esta es la convención de numpy y la de los tres motores de Fourierizer: la directa sin normalizar
+y la inversa dividida entre $N$.
+
+\paragraph{Qué frecuencias mide.} El coeficiente $X[k]$ corresponde a la frecuencia
+\[
+  f_k=k\,\frac{\Fs}{N}\quad(0\le k\le N/2),\qquad f_k=(k-N)\frac{\Fs}{N}\quad(N/2<k<N),
+\]
+porque $\e^{2\pi\iu kn/N}=\e^{2\pi\iu(k-N)n/N}$: los índices altos son frecuencias negativas. La
+separación entre bins es $\Fs/N$. Con un bloque de $N=4096$ muestras a $48\,\mathrm{kHz}$, unos
+$85$ ms, son $11.7\Hz$.
+
+\paragraph{La DFT muestrea la TFTD.} Si $x[n]$ es cero fuera de $0\le n<N$, comparando las
+definiciones,
+\[
+  X[k]=X(\theta_k),\qquad \theta_k=2\pi k/N .
+\]
+La DFT son $N$ muestras equiespaciadas de la TFTD. Si se calcula una DFT de tamaño mayor que el
+bloque, rellenando con ceros, se obtienen más muestras \emph{de la misma curva}: el dibujo es más
+fino, pero la resolución no mejora (\cref{cap:ventanas}).
+
+\section{Propiedades}\label{sec:propiedades}
+
+En toda esta sección, los índices se toman módulo $N$. La DFT trata al bloque como si fuera
+\emph{un periodo de una señal periódica}: $x[n+N]=x[n]$ y $X[k+N]=X[k]$, porque las dos fórmulas
+dan lo mismo al sumar $N$ al índice. Esa periodicidad implícita es la fuente de casi todas las
+sutilezas de la DFT.
+
+\begin{proposicion}\label{prop:dft-props}
+Sean $x,y\in\C^N$ con DFT $X,Y$, y $a,b\in\C$.
+\begin{enumerate}
+  \item \textbf{Linealidad:} $ax+by\ \mapsto\ aX+bY$.
+  \item \textbf{Simetría de las señales reales:} si $x$ es real, $X[N-k]=\overline{X[k]}$.
+  \item \textbf{Desplazamiento:} si $x_{n_0}[n]=x[n-n_0]$, entonces
+        $X_{n_0}[k]=\e^{-2\pi\iu kn_0/N}X[k]$.
+  \item \textbf{Modulación:} si $z[n]=\e^{2\pi\iu k_0n/N}x[n]$, entonces $Z[k]=X[k-k_0]$.
+  \item \textbf{Convolución circular:} si $(x\circledast y)[n]=\sum_{m=0}^{N-1}x[m]\,y[n-m]$, su
+        DFT es $X[k]\,Y[k]$.
+  \item \textbf{Parseval:} $\displaystyle\sum_{n=0}^{N-1}|x[n]|^2=\frac1N\sum_{k=0}^{N-1}|X[k]|^2$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+(1) La suma que define $X$ es lineal en $x$. (2) Conjugando, $\overline{X[k]}=\sum_n x[n]\,\e^{2\pi\iu kn/N}=\sum_n x[n]\,\e^{-2\pi\iu(N-k)n/N}=X[N-k]$.
+(3) Con $m=n-n_0$, $\sum_n x[n-n_0]\e^{-2\pi\iu kn/N}=\e^{-2\pi\iu kn_0/N}\sum_m x[m]\e^{-2\pi\iu km/N}$,
+usando la periodicidad para reacomodar la suma. (4) $\sum_n x[n]\e^{-2\pi\iu(k-k_0)n/N}=X[k-k_0]$.
+(5) Intercambiando sumas y aplicando (3) a $y$ desplazada $m$ lugares,
+\[
+  \sum_n\sum_m x[m]\,y[n-m]\,\e^{-2\pi\iu kn/N}=\sum_m x[m]\,\e^{-2\pi\iu km/N}\,Y[k]=X[k]\,Y[k].
+\]
+(6) Por la \cref{prop:ortogonalidad}, $\sum_k|X[k]|^2=\|F_Nx\|^2=\langle F_N^{*}F_Nx,x\rangle=N\|x\|^2$.
+\end{proof}
+
+Cada propiedad tiene una lectura sonora, y todas reaparecen más adelante:
+
+\begin{itemize}
+  \item \textbf{Linealidad.} Transformar una mezcla es mezclar las transformadas. Gracias a eso, en
+        el modo \emph{Sum} de Fourierizer cada capa se puede reconstruir por separado y sumar en el
+        tiempo (\cref{cap:operaciones}).
+  \item \textbf{Simetría.} Para una señal real, la mitad de los coeficientes son copia conjugada de
+        la otra mitad: basta con guardar los $N/2+1$ bins $k=0,\dots,N/2$. Es lo que hacen
+        Fourierizer y casi todo el software de audio.
+  \item \textbf{Desplazamiento.} Retrasar una señal no cambia la magnitud de ningún coeficiente,
+        solo su fase, y lo hace con una pendiente lineal en $k$. \emph{La posición de los
+        eventos en el tiempo está escrita en la fase.} La misma propiedad vale para la TFTD:
+        $x[n-n_0]$ tiene transformada $\e^{-\iu\theta n_0}X(\theta)$. De aquí sale la operación
+        \emph{Cross} (\cref{cap:operaciones}) y el phase vocoder (\cref{cap:transformaciones}).
+  \item \textbf{Modulación.} Multiplicar por una sinusoide desplaza el espectro. Es el principio
+        de la modulación en anillo, y del teorema de modulación del \cref{cap:ventanas}, en el que
+        la ventana es la que multiplica.
+  \item \textbf{Convolución.} Filtrar una señal es convolucionarla con la respuesta al impulso
+        del filtro, y eso equivale a multiplicar espectros. Es lo que hace un ecualizador, y es
+        también por qué una reverb por convolución puede calcularse con FFT. Al revés, el modo
+        \emph{Product} de Fourierizer multiplica dos espectros: en el tiempo, eso es convolucionar
+        los dos sonidos.
+  \item \textbf{Parseval.} La energía es la misma en el tiempo y en la frecuencia. Por eso tiene
+        sentido hablar de ``la energía de una selección'' y medirla sumando $|\chi|^2$ en el
+        espectrograma (\cref{cap:stft}).
+\end{itemize}
+
+\paragraph{Lo circular.} El desplazamiento y la convolución de la DFT son \emph{circulares}: lo
+que sale por un extremo del bloque entra por el otro. Para obtener la convolución lineal de dos
+bloques de largo $L_x$ y $L_y$, se rellenan ambos con ceros hasta $N\ge L_x+L_y-1$: así la
+``vuelta'' cae sobre ceros. Si no se hace, la cola de la convolución se suma al principio del
+bloque, un error que se oye como un eco fuera de lugar (\emph{aliasing temporal}). La misma
+periodicidad implícita explica que una sinusoide que no cabe un número entero de veces en el
+bloque se vea ``rota'' en los bordes, y que su energía se reparta en muchos bins: la \emph{fuga
+espectral} que el \cref{cap:ventanas} combate con ventanas.
+
+\section{La transformada rápida}
+
+Calcular la DFT con su definición cuesta $N^2$ multiplicaciones complejas: con $N=4096$, casi
+$17$ millones por bloque. Una señal de $30$ s analizada con salto $H=512$ tiene unos $2800$ bloques.
+Haría falta un número del orden de $5\times10^{10}$ operaciones solo para dibujar un
+espectrograma. La \emph{transformada rápida de Fourier} (FFT) baja ese costo a $O(N\log N)$.
+
+\begin{proposicion}[Cooley–Tukey, radix 2]\label{prop:fft}
+Sea $N$ par, $\omega=\e^{-2\pi\iu/N}$, y sean $E$ y $O$ las DFT de tamaño $N/2$ de las muestras
+pares $x[2r]$ y de las impares $x[2r+1]$. Para $0\le k<N/2$,
+\[
+  X[k]=E[k]+\omega^kO[k],\qquad X[k+N/2]=E[k]-\omega^kO[k].
+\]
+\end{proposicion}
+
+\begin{proof}
+Separando la suma en índices pares e impares,
+\[
+  X[k]=\sum_{r=0}^{N/2-1}x[2r]\,\omega^{2rk}+\omega^k\sum_{r=0}^{N/2-1}x[2r+1]\,\omega^{2rk}.
+\]
+Como $\omega^2=\e^{-2\pi\iu/(N/2)}$, las dos sumas son DFT de tamaño $N/2$, periódicas en $k$ de
+periodo $N/2$. Eso da la primera igualdad para todo $k$. La segunda sale de $\omega^{N/2}=-1$.
+\end{proof}
+
+\begin{corolario}
+Si $N=2^p$, aplicar la proposición recursivamente calcula la DFT con $\frac N2\log_2N$
+multiplicaciones complejas.
+\end{corolario}
+
+\begin{proof}
+Sea $C(N)$ el número de multiplicaciones. Combinar las dos mitades cuesta $N/2$ (un producto
+$\omega^kO[k]$ por cada $k<N/2$, usado dos veces), así que $C(N)=2C(N/2)+N/2$ con $C(1)=0$. La
+solución es $C(2^p)=p\,2^{p-1}$.
+\end{proof}
+
+Con $N=4096$ son $24\,576$ multiplicaciones en vez de $16.8$ millones: unas $680$ veces menos. Esa
+diferencia es la que permite que Fourierizer recalcule un resultado mientras editas.
+
+\paragraph{La FFT en Fourierizer.} Los motores de C++ y de TypeScript usan una FFT radix 2
+iterativa, con un truco adicional para señales reales: las $N$ muestras reales se empaquetan en
+$N/2$ números complejos, $z[r]=x[2r]+\iu\,x[2r+1]$. Se calcula una sola FFT compleja de tamaño
+$N/2$, y de su resultado $Z$ se recuperan $E[k]=\frac12\bigl(Z[k]+\overline{Z[N/2-k]}\bigr)$ y
+$O[k]=\frac1{2\iu}\bigl(Z[k]-\overline{Z[N/2-k]}\bigr)$. La \cref{prop:fft} da entonces $X$, a la
+mitad del costo de una FFT compleja de tamaño $N$. Por eso, en Fourierizer, \textbf{el tamaño de
+la FFT es siempre una potencia de 2}. La ventana $L$ puede ser de cualquier largo $L\le N$, y el
+resto se rellena con ceros. Para tamaños arbitrarios existen FFT de costo $O(N\log N)$ que
+factorizan $N$ en primos pequeños o reducen el problema a una convolución (el algoritmo de
+Bluestein). Las usa el motor de referencia en Python, a través de numpy~\cite{cooley1965,frigo2005}.
+
+\begin{estudio}
+\textbf{Qué significan los números de una FFT.}
+\begin{itemize}
+  \item \emph{Tamaño $N$:} cuántas muestras ve cada análisis. A $48\,\mathrm{kHz}$, $N=1024$ son
+        $21$ ms y $N=16384$ son $341$ ms. Más muestras, más detalle en frecuencia y menos en el
+        tiempo (\cref{cap:stft}).
+  \item \emph{Bins:} $N/2+1$ franjas de $\Fs/N$ hertz cada una, de $0$ a Nyquist. Lo que ves en
+        cada renglón del espectrograma es un bin.
+  \item \emph{Magnitud y fase:} cada bin es un número complejo. Su magnitud dice cuánto suena esa
+        frecuencia, y su fase, dónde está en su ciclo. El espectrograma solo dibuja la magnitud,
+        pero Fourierizer conserva las dos: sin la fase no se puede reconstruir el sonido tal cual.
+\end{itemize}
+\end{estudio}

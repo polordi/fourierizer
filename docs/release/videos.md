@@ -127,3 +127,7 @@ Notas del autor sobre el primer corte, y lo que cambió:
 - **El cuadro raro al cambiar de capa** era la transformación de la propia app a medio camino. Ahora el cambio ocurre bajo una imagen congelada y se disuelve. Las esperas de render se quitan del video, también bajo la imagen congelada.
 
 Duraciones: trailer **2:51**, story **0:32**. Están en `Video drafts` como `*-draft2.mp4`.
+
+## Versión final (2026-12-16)
+
+El autor aprobó el segundo corte sin cambios: `trailer-draft2.mp4` y `story-draft2.mp4` son la versión final. Solo falta agregar el enlace al final cuando exista la página de descarga, y entonces se exportan como `trailer.mp4` y `story.mp4`.

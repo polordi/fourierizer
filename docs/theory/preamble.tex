@@ -10,8 +10,22 @@
 \usepackage{booktabs}
 \usepackage{xcolor}
 \usepackage[most]{tcolorbox}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
 \usepackage[hidelinks]{hyperref}
-\usepackage{cleveref}
+\usepackage[spanish]{cleveref}
+
+% Algorithms in Spanish
+\floatname{algorithm}{Algoritmo}
+\algrenewcommand\algorithmicrequire{\textbf{Entrada:}}
+\algrenewcommand\algorithmicensure{\textbf{Salida:}}
+\algrenewcommand\algorithmicfor{\textbf{para}}
+\algrenewcommand\algorithmicdo{\textbf{hacer}}
+\algrenewcommand\algorithmicif{\textbf{si}}
+\algrenewcommand\algorithmicthen{\textbf{entonces}}
+\algrenewcommand\algorithmicelse{\textbf{si no}}
+\algrenewcommand\algorithmicreturn{\textbf{devolver}}
+\algrenewcommand{\algorithmiccomment}[1]{\hfill\textcolor{inkmuted}{\small$\triangleright$ #1}}
 
 % Design-system colors
 \definecolor{ink}{HTML}{16181A}
@@ -36,6 +50,24 @@
 \newtheorem{ejemplo}[teorema]{Ejemplo}
 \theoremstyle{remark}
 \newtheorem*{observacion}{Observación}
+
+% Reference names (cleveref would otherwise print "chapter", "section"…)
+\crefname{chapter}{capítulo}{capítulos}
+\Crefname{chapter}{Capítulo}{Capítulos}
+\crefname{section}{sección}{secciones}
+\Crefname{section}{Sección}{Secciones}
+\crefname{figure}{figura}{figuras}
+\Crefname{figure}{Figura}{Figuras}
+\crefname{table}{tabla}{tablas}
+\Crefname{table}{Tabla}{Tablas}
+\crefname{teorema}{teorema}{teoremas}
+\crefname{proposicion}{proposición}{proposiciones}
+\crefname{corolario}{corolario}{corolarios}
+\crefname{definicion}{definición}{definiciones}
+\crefname{ejemplo}{ejemplo}{ejemplos}
+\crefname{algorithm}{algoritmo}{algoritmos}
+\Crefname{algorithm}{Algoritmo}{Algoritmos}
+\crefname{equation}{ecuación}{ecuaciones}
 
 % Notation
 \newcommand{\R}{\mathbb{R}}

@@ -113,11 +113,50 @@ def fig_leakage() -> None:
     plt.close(fig)
 
 
+def erb(f: np.ndarray) -> np.ndarray:
+    """Equivalent rectangular bandwidth of the auditory filter (Glasberg & Moore 1990), Hz."""
+    return 24.7 * (4.37 * f / 1000 + 1)
+
+
+def fig_bands() -> None:
+    """Chapter 1: what the ear resolves (ERB, a semitone) against what an STFT bin resolves."""
+    f = np.geomspace(20, 20000, 400)
+    fig, ax = plt.subplots(figsize=(9, 3.2), constrained_layout=True)
+    ax.loglog(f, erb(f), color="#B85A00", lw=1.6, label="banda crítica (ERB)")
+    ax.loglog(f, f * (2 ** (1 / 24) - 2 ** (-1 / 24)), color="#006A9E", lw=1.6, label="un semitono")
+    for n, ls in ((4096, "--"), (16384, ":")):
+        ax.axhline(48000 / n, color=INK, lw=1.0, ls=ls, label=f"un bin, $N={n}$ a 48 kHz")
+    ax.set_xlim(20, 20000); ax.set_ylim(0.5, 5000)
+    ax.set_xlabel("frecuencia [Hz]", fontsize=9); ax.set_ylabel("ancho [Hz]", fontsize=9)
+    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    style(ax)
+    fig.savefig(OUT / "bandas.pdf")
+    plt.close(fig)
+
+
+def fig_aliasing() -> None:
+    """Chapter 2: at 48 kHz, cosines at 30 kHz and 18 kHz give exactly the same samples."""
+    sr, dur = 48000, 0.4e-3
+    t = np.linspace(0, dur, 2000)
+    n = np.arange(int(dur * sr) + 1)
+    fig, ax = plt.subplots(figsize=(9, 2.6), constrained_layout=True)
+    ax.plot(t * 1e3, np.cos(2 * np.pi * 30000 * t), color=MUTED, lw=1.0, label="30 kHz")
+    ax.plot(t * 1e3, np.cos(2 * np.pi * 18000 * t), color="#B85A00", lw=1.4, label="18 kHz")
+    ax.plot(n / sr * 1e3, np.cos(2 * np.pi * 18000 * n / sr), "o", color=INK, ms=4, label="muestras a 48 kHz")
+    ax.set_xlabel("tiempo [ms]", fontsize=9); ax.set_xlim(0, dur * 1e3)
+    ax.legend(fontsize=8, frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.18))
+    style(ax)
+    fig.savefig(OUT / "aliasing.pdf")
+    plt.close(fig)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     write_table()
     fig_windows()
     fig_leakage()
+    fig_bands()
+    fig_aliasing()
     print((OUT / "tabla-ventanas.tex").read_text(encoding="utf-8"))
 
 

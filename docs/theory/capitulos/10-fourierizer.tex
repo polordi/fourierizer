@@ -1,3 +1,352 @@
 \chapter{Fourierizer}\label{cap:fourierizer}
 
-\enproceso{El algoritmo completo con pseudocódigo nuevo, su complejidad, y los 8 ejemplos de la tesis rehechos con el motor v2 (comparación de espectrogramas v1 contra v2).}
+Los capítulos anteriores estudiaron cada pieza por separado: la ventana, la tabla de coeficientes y
+su inversa, las máscaras, la multirresolución, las transformaciones de tono, las operaciones entre
+capas y el sampler. Este capítulo las junta en un solo algoritmo, calcula cuánto cuesta y lo
+compara con la primera versión, la de la tesis~\cite{rodriguez2025}, rehaciendo sus ocho ejemplos.
+
+\section{El problema}
+
+Una sesión de Fourierizer está formada por hasta cuatro \emph{capas}. La capa $i$ tiene:
+\begin{itemize}
+  \item un sonido $x_i$ de hasta $60$ s, ya convertido a la frecuencia del proyecto,
+        $\Fs=48\,\mathrm{kHz}$ (\cref{cap:sonido});
+  \item una malla $G_i=(w_i,L_i,N_i,H_i)$: la ventana, su largo, el tamaño de la FFT y el salto
+        (\cref{cap:ventanas,cap:stft}), y la opción de multirresolución
+        (\cref{cap:multirresolucion});
+  \item una \emph{selección} $\mathcal S_i$: una lista ordenada de figuras en el plano
+        $(t,\varphi)$, $\varphi=\log_2f$, cada una con su modo (sumar o restar), su borde suave y sus
+        fades (\cref{cap:mascaras});
+  \item una transposición de $s_i$ semitonos, una ganancia $g_i$ y un retraso $\tau_i$
+        (\cref{cap:transformaciones}).
+\end{itemize}
+Además, la sesión tiene una \emph{operación} $\mathrm{op}\in\{\textit{Sum},\textit{Max},
+\textit{Cross},\textit{Product}\}$ (\cref{cap:operaciones}). El problema es calcular el sonido
+$y$ que resulta de todo eso. Después, el sampler lo convierte en un instrumento
+(\cref{cap:instrumento}).
+
+\section{El algoritmo}
+
+\Cref{alg:sum} es el caso principal, la suma. Usa dos rutinas de capítulos anteriores:
+$\textsc{Tape}(x,s)$, el remuestreo de banda limitada que transpone $s$ semitonos
+(\cref{cap:transformaciones}), y $\textsc{Rasterizar}(\mathcal S,t,f)$, que evalúa la máscara de una
+selección en el punto $(t,\log_2 f)$ (\cref{cap:mascaras}).
+
+\begin{algorithm}[ht]
+\caption{Fourierize con la suma}\label{alg:sum}
+\begin{algorithmic}[1]
+\Require capas $(x_i,G_i,\mathcal S_i,s_i,g_i,\tau_i)$, $i=1,\dots,K$; frecuencia $\Fs$
+\Ensure el resultado $y$
+\State $y\gets0$
+\For{cada capa $i$}
+  \State $u\gets\textsc{Tape}(x_i,s_i)$ \Comment{el tono va antes del análisis}
+  \State $\mathcal B\gets$ si hay multirresolución, las tres bandas $\{(G_i^b,\beta_b)\}$; si no, $\{(G_i,1)\}$
+  \State $v\gets0$
+  \For{cada banda $(G,\beta)\in\mathcal B$, con $G=(w,L,N,H)$}
+    \State $a\gets0$;\ \ $S\gets0$ \Comment{acumuladores del overlap-add}
+    \For{$m=0,1,\dots$ mientras $mH$ esté dentro de $u$}
+      \State $M[k]\gets\beta(f_k)\cdot\textsc{Rasterizar}(\mathcal S_i,\,mH/\Fs,\,f_k)$ para $k=0,\dots,N/2$
+      \If{$M\neq0$}
+        \State $\chi\gets\textsc{FFT}_N\bigl(w\cdot u[\,mH-\lfloor L/2\rfloor+0{:}L\,]\bigr)$
+        \State $a[\,mH-\lfloor L/2\rfloor+0{:}L\,]\mathrel{+}=w\cdot\textsc{IFFT}_N(M\odot\chi)[0{:}L]$
+      \EndIf
+      \State $S[\,mH-\lfloor L/2\rfloor+0{:}L\,]\mathrel{+}=w^2$
+    \EndFor
+    \State $v\gets v+a/S$ \Comment{la inversa de mínimos cuadrados \eqref{eq:istft}}
+  \EndFor
+  \State $y[n]\gets y[n]+g_i\,v[n-\tau_i\Fs]$ para toda $n$
+\EndFor
+\State \Return $y\cdot10^{-0.3/20}/\max_n|y[n]|$ \Comment{pico en $-0.3$ dBFS}
+\end{algorithmic}
+\end{algorithm}
+
+Tres decisiones de diseño están a la vista en el pseudocódigo:
+\begin{enumerate}
+  \item \textbf{Cada capa vive en su propia malla.} No hay ningún paso que ``alinee'' tablas de
+        capas distintas. Las capas se encuentran hasta el final, ya como señales.
+  \item \textbf{La tabla completa nunca existe.} Cada fragmento se analiza, se multiplica por su
+        renglón de máscara y regresa al tiempo antes de pasar al siguiente. La memoria que usa
+        el cálculo es $O(N)$, además de la señal.
+  \item \textbf{Los fragmentos sin selección no se calculan.} Si la máscara de un fragmento es
+        cero, su FFT se omite. Solo $S$ se actualiza, porque la normalización la necesita.
+\end{enumerate}
+
+Las otras operaciones (\cref{alg:ops}) comparan coeficientes de capas distintas en la misma celda,
+así que necesitan una malla común $G^*$ (Hann, $N=L=4096$, $H=512$; \cref{cap:operaciones}).
+
+\begin{algorithm}[ht]
+\caption{Fourierize con \textit{Max}, \textit{Cross} o \textit{Product}}\label{alg:ops}
+\begin{algorithmic}[1]
+\Require las capas que usa la operación; la malla común $G^*$
+\Ensure el resultado $y$
+\For{cada capa $i$}
+  \State $u_i\gets g_i\cdot\textsc{Tape}(x_i,s_i)$, colocada en la línea de tiempo común con retraso $\tau_i$
+  \State $\chi_i(m,k)\gets M_i(m,k)\cdot\mathcal A_{G^*}u_i(m,k)$, con $M_i(m,k)=\textsc{Rasterizar}(\mathcal S_i,\,t_m-\tau_i,\,f_k)$
+\EndFor
+\State $Y\gets\mathrm{op}(\chi_1,\chi_2,\dots)$ celda por celda \Comment{\cref{cap:operaciones}}
+\State $y\gets\mathcal A_{G^*}^{\dagger}Y$
+\State \Return $y$ normalizado a $-0.3$ dBFS
+\end{algorithmic}
+\end{algorithm}
+
+\section{Corrección}
+
+\begin{proposicion}\label{prop:fz-propiedades}
+Sea $\mathcal F$ el \cref{alg:sum} sin la normalización final.
+\begin{enumerate}
+  \item \textbf{Transparencia.} Si una sola capa tiene selección total ($M\equiv1$), $s=0$, $g=1$ y
+        $\tau=0$, entonces $\mathcal F$ devuelve exactamente su sonido.
+  \item \textbf{Las capas no interfieren en el cálculo.} El resultado es la suma de lo que daría
+        cada capa sola, y no depende del orden de las capas ni de las mallas de las demás.
+  \item \textbf{Cada capa da la mejor señal posible.} La contribución de la capa $i$ es la señal
+        cuya STFT en $G_i$ está más cerca, en mínimos cuadrados, de la tabla seleccionada
+        $M_i\odot\mathcal A_{G_i}u_i$.
+\end{enumerate}
+\end{proposicion}
+
+\begin{proof}
+(3) Con una sola banda, el ciclo interno calcula $a/S=\mathcal A_{G_i}^{\dagger}(M_i\odot\mathcal A_{G_i}u_i)$,
+con la fórmula \eqref{eq:istft}: es el \cref{teo:minimos-cuadrados}. (1) Si $M\equiv1$, la tabla
+seleccionada es $\mathcal A u$, que es consistente, y el mismo teorema da $u$; con $s=0$,
+$\textsc{Tape}$ es la identidad. Con multirresolución, $\sum_b\beta_b\equiv1$ y cada banda
+reconstruye su parte (\cref{cap:multirresolucion}). (2) La contribución de la capa $i$ solo
+depende de sus propios datos, y $y$ es su suma.
+\end{proof}
+
+El punto (2) es el que distingue a la v2. Que la combinación sea \emph{posterior} a la
+reconstrucción es lo que permite darle a cada sonido la ventana que le conviene (corta para el
+golpe, larga para el pad) sin que ninguna capa se vea afectada por la elección de las otras.
+
+\section{Complejidad}
+
+\begin{proposicion}\label{prop:costo}
+Sea una capa de $n$ muestras con malla $(L,N,H)$, cuya selección tiene $F$ figuras con $V$
+vértices en total, y sea $n_{\mathrm{sel}}\le n$ la duración cubierta por la selección. Sin
+multirresolución, el \cref{alg:sum} hace
+\[
+  O\!\left(\frac{n_{\mathrm{sel}}}{H}\,N\log N\;+\;\frac{n}{H}\,N\,(F+V)\right)
+\]
+operaciones y usa memoria $O(n+N)$. Con multirresolución, el costo de las FFT se multiplica, a
+lo más, por $3$.
+\end{proposicion}
+
+\begin{proof}
+Hay unos $n/H$ fragmentos. Cada uno evalúa la máscara en $N/2+1$ frecuencias. Una figura cuesta
+$O(1)$ por punto, salvo los lazos (polígonos), cuya distancia con signo cuesta $O(\text{vértices})$.
+Solo los fragmentos con máscara no nula, unos $n_{\mathrm{sel}}/H$, calculan dos FFT de tamaño $N$,
+de costo $O(N\log N)$ (\cref{cap:fourier}). El resto es $O(L)\subseteq O(N)$ por fragmento. La
+memoria es la de la señal más un fragmento. Con multirresolución, las bandas usan mallas con $N$ y
+$H$ multiplicados por $4$, $1$ y $1/4$, con el mismo traslape. La banda $c$ tiene $n/(cH)$
+fragmentos de tamaño $cN$, así que cuesta
+$\frac{n}{cH}\,cN\log(cN)=\frac nH N\bigl(\log N+\log c\bigr)$. Sumando sobre $c\in\{4,1,1/4\}$, los
+términos $\log c$ se cancelan: el total es $3\,\frac nHN\log N$.
+\end{proof}
+
+En números: una capa estéreo de $30$ s con $N=L=4096$ y $H=512$ son unos $2800$ fragmentos por
+canal. Con la FFT real de radix 2, cada fragmento cuesta del orden de $10^5$ operaciones, y el
+total, unas $10^9$. El motor en C++ renderiza cuatro capas así en $1.2$ s con un hilo (25 veces
+más rápido que el tiempo real) y en $0.36$ s con cuatro, una capa por hilo. Por eso Fourierizer
+puede recalcular el resultado cada vez que cambias una selección.
+
+La factorización $\frac nH\cdot N\log N$ tiene una lectura útil: el costo crece con la
+\emph{redundancia} $N/H$ (\cref{cap:stft}). Duplicar el traslape duplica el tiempo de render.
+Duplicar el largo de la ventana manteniendo el traslape casi no lo cambia.
+
+\section{De la v1 a la v2}
+
+\Cref{tab:v1v2-diseno} resume lo que cambió. Casi todo es una ampliación: más capas, más figuras,
+más operaciones, un instrumento para tocar el resultado. Pero hay un cambio de fondo en cómo se
+combinan las capas, y es el que explica las diferencias de sonido entre las dos versiones.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{p{0.2\linewidth}p{0.36\linewidth}p{0.36\linewidth}}
+\toprule
+ & v1 (tesis, 2025) & v2 \\
+\midrule
+Fuentes & 2 & hasta 4, y el resultado puede volver como fuente (tomas) \\
+Frecuencia de muestreo & la elige el usuario & fija ($48$ kHz); las fuentes se remuestrean al cargarse \\
+Ventana & Hann, $N=L$ & 8 familias, $N$ y $L$ independientes, multirresolución \\
+Selección & un rectángulo por sonido, borde duro & figuras vectoriales en $(t,\log_2f)$: rectángulos, lazos, goma, peine armónico, varita; con borde suave y fades \\
+Transformaciones & ninguna & tono (Tape), ganancia y retraso por capa \\
+Combinación & tablas remuestreadas a una forma común y sumadas & cada capa reconstruida en su malla; o una malla común para \textit{Max}, \textit{Cross} y \textit{Product} \\
+Inversa & \texttt{librosa.istft} con un salto calculado & mínimos cuadrados en la malla de análisis \\
+Resultado & un archivo WAV & un instrumento (Tape o Spectral), además del WAV \\
+\bottomrule
+\end{tabular}
+\caption{La primera y la segunda versión de Fourierizer.}
+\label{tab:v1v2-diseno}
+\end{table}
+
+\subsection{Por qué no se remuestrean tablas}
+
+Para sumar dos tablas de tamaños distintos, la v1 las llevaba a una forma común. Repetía cada
+columna (o renglón) de la tabla más chica varias veces, promediaba grupos consecutivos y, al final,
+invertía la suma con un salto ``efectivo'' calculado a partir de la duración. Es lo que se haría
+para redimensionar una imagen. El problema es que \textbf{una tabla de STFT no es una imagen}: sus
+fases dependen de dónde está cada fragmento, y moverlas de lugar las desajusta. Las dos
+proposiciones siguientes lo hacen preciso.
+
+\begin{proposicion}[Promediar columnas es un filtro de peine]\label{prop:peine-v1}
+Sea $x[n]=A\cos(\theta_0n+\phi)$ analizada con salto $H$, y sea $k$ un bin cercano a $\theta_0$.
+Despreciando el término de frecuencia negativa del \cref{cor:parcial}, para $\alpha\in[0,1]$,
+\[
+  \bigl|\alpha\,\chi(m,k)+(1-\alpha)\,\chi(m+1,k)\bigr|=\bigl|\alpha+(1-\alpha)\,\e^{\iu\theta_0H}\bigr|\cdot|\chi(m,k)|.
+\]
+En particular, el promedio de dos columnas ($\alpha=\frac12$) multiplica la magnitud de la parcial
+por $|\cos(\theta_0H/2)|$. En hertz, eso es $|\cos(\pi fH/\Fs)|$: se anula en
+$f=(2j+1)\Fs/(2H)$, $j=0,1,\dots$
+\end{proposicion}
+
+\begin{proof}
+Por el \cref{cor:parcial}, $\chi(m,k)\approx\frac A2\e^{\iu(\phi+\theta_0mH)}W(\theta_k-\theta_0)$, y la
+columna siguiente es la misma con la fase avanzada $\theta_0H$:
+$\chi(m+1,k)=\e^{\iu\theta_0H}\chi(m,k)$. Sustituyendo,
+$\alpha\chi(m,k)+(1-\alpha)\chi(m+1,k)=\bigl(\alpha+(1-\alpha)\e^{\iu\theta_0H}\bigr)\chi(m,k)$.
+Con $\alpha=\frac12$, $\bigl|\frac12(1+\e^{\iu\psi})\bigr|=|\cos(\psi/2)|$.
+\end{proof}
+
+Con $H=300$ a $44.1\,\mathrm{kHz}$, el primer cero está en $73.5\Hz$, y se repite cada $147\Hz$:
+un peine denso sobre todo el espectro. Las parciales graves, cuya fase casi no avanza entre
+columnas, sobreviven. Las agudas, cuya fase avanza mucho, se cancelan de manera más o menos
+aleatoria. Como los pesos $\alpha$ cambian de una columna a otra, la ganancia de cada parcial
+también cambia, y la parcial queda modulada a la velocidad de los fragmentos. Eso se oye como
+aspereza y se ve como rayas verticales en el espectrograma (\cref{fig:fz-lead}).
+
+\begin{proposicion}[Repetir renglones no es afinar la frecuencia]\label{prop:renglones-v1}
+Sea $X$ la DFT de tamaño $N$ de un fragmento $u$, y sea $X'$ el vector de tamaño $rN$ que repite
+cada coeficiente $r$ veces: $X'[rk+j]=X[k]$ para $0\le j<r$. Entonces su inversa de tamaño $rN$ es
+\[
+  u'[n]=\frac1r\,u[n\bmod N]\cdot D_r(n),\qquad D_r(n)=\sum_{j=0}^{r-1}\e^{2\pi\iu jn/(rN)} .
+\]
+\end{proposicion}
+
+\begin{proof}
+\[
+  u'[n]=\frac1{rN}\sum_{k=0}^{N-1}\sum_{j=0}^{r-1}X[k]\,\e^{2\pi\iu(rk+j)n/(rN)}
+  =\frac1r\Bigl(\frac1N\sum_kX[k]\,\e^{2\pi\iu kn/N}\Bigr)\sum_j\e^{2\pi\iu jn/(rN)},
+\]
+y el paréntesis es $u[n\bmod N]$.
+\end{proof}
+
+Es decir, el fragmento no se ``ve con más detalle'': \textbf{se repite $r$ veces en el tiempo},
+multiplicado por un núcleo de Dirichlet $D_r$ que vale $r$ en $n=0$ y se anula en $n=N,2N,\dots$.
+Su fase lineal, además, corre ligeramente el contenido en frecuencia. La manera correcta de tener
+más bins de un mismo fragmento es rellenarlo con ceros antes de la FFT (\cref{cap:ventanas}), no
+repetir coeficientes después.
+
+Al reejecutar el código original de la tesis con sus mismos sonidos se obtienen, muestra por
+muestra, los resultados que la tesis documentó, y se ve que en los ocho ejemplos ocurre al menos uno
+de estos efectos. La \cref{tab:v1v2} muestra qué capa remuestreó la v1 en el tiempo y cuánto. En
+\emph{Kick}, por ejemplo, las $21$ columnas del kick acústico (salto $2000$) se estiraron a $48$
+para ``caber'' en las del otro (salto $1000$), y la suma se invirtió con un salto de $1003$. En
+\emph{Pad}, las columnas casi coinciden ($1914$ contra $1915$), pero los renglones de la capa con
+$N=1000$ se repitieron cuatro veces para igualar los $N=4000$ de la otra
+(\cref{prop:renglones-v1}). En \emph{Percussion}, con las dos mallas idénticas, la v1 midió la
+duración de cada tabla como $(\text{columnas}-1)H+L$, pero la convirtió de regreso a columnas
+dividiendo solo entre $H$. Las $L/H-1=19$ columnas de diferencia hicieron que estirara las $40$
+columnas del snare a $59$. Un detalle práctico más: el método de la v1 repite cada
+columna tantas veces como indica el mínimo común múltiplo de los dos tamaños, y cuando los tamaños
+son primos entre sí, esa tabla intermedia es enorme. En \emph{Pad} tiene $3.7$ millones de columnas.
+
+La v2 evita todo esto por construcción. Ninguna tabla se mueve de su malla: cada capa se invierte
+con la misma ventana y el mismo salto con los que se analizó, y las capas se suman como señales.
+
+\section{Los ocho ejemplos de la tesis}
+
+Para comparar, cada ejemplo se rehízo con el motor de referencia de la v2, con los mismos sonidos,
+ventanas Hann, tamaños, saltos y rectángulos que la tesis. Cada selección se recorre al inicio,
+como hacía la v1. Hay tres versiones de cada resultado:
+\begin{itemize}
+  \item \textbf{v1:} el archivo que produjo la tesis;
+  \item \textbf{v2 dura:} el motor actual con las mismas máscaras binarias de la tesis;
+  \item \textbf{v2 suave:} el motor actual con los bordes suaves por defecto de Fourierizer
+        ($10$ ms en el tiempo y un semitono en frecuencia).
+\end{itemize}
+La ``v2 dura'' es el resultado exacto de la selección que se pidió: la \cref{prop:fz-propiedades}
+dice que es la mejor señal posible para esas máscaras. La \cref{tab:v1v2} mide qué tan lejos están
+de ella las otras dos, con la \emph{distancia espectral logarítmica}: la raíz cuadrática media de la
+diferencia, en dB, entre los dos espectrogramas (cada uno relativo a su propio máximo, en la misma
+malla, sobre las celdas que superan $-60\dB$ en alguno de los dos y después de alinearlos en el
+tiempo).
+
+\begin{table}[ht]
+\centering\small
+\input{generated/tabla-v1v2}
+\caption{Los ocho ejemplos. La distancia se mide contra la v2 dura, el resultado exacto de las
+mismas selecciones. Los bordes suaves de la v2 la alejan de ese resultado entre $0$ y $2\dB$, una
+diferencia buscada. Los remuestreos de la v1 la alejan entre $8$ y $24\dB$.}
+\label{tab:v1v2}
+\end{table}
+
+Las figuras siguientes comparan el resultado de la v1 con el de la v2 suave. Los rectángulos son
+las dos selecciones: la de la capa 1 con línea discontinua y la de la capa 2 con línea punteada.
+
+\newcommand{\ejemplofz}[3]{%
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{generated/fz-#1.pdf}
+  \caption{\emph{#2}. #3}
+  \label{fig:fz-#1}
+\end{figure}}
+
+\ejemplofz{kick}{Kick}{El golpe del kick acústico (200 Hz a 8 kHz, 0.6 s) sobre el cuerpo del kick
+distorsionado (20 a 200 Hz, 2.8 s). Las dos versiones se parecen mucho: casi toda la energía está
+en el cuerpo, que la v1 no remuestreó. La diferencia está en el golpe, cuyas columnas se estiraron
+de 21 a 48. En la v1 aparece justo después una raya vertical oscura, un chasquido de banda ancha.}
+
+\ejemplofz{lead}{Lead}{El cuerpo del piano (120 Hz a 1.05 kHz) con los armónicos agudos del
+sintetizador (500 Hz a 8.2 kHz). En la v1, las columnas del sintetizador se repitieron cuatro
+veces para ajustarse al salto del piano: aparecen rayas verticales (discontinuidades entre
+fragmentos) y energía por debajo de la selección.}
+
+\ejemplofz{snare}{Snare}{El cuerpo del snare agresivo (50 a 550 Hz) con el brillo del snare agudo
+(200 Hz a 16 kHz). Es el caso extremo de la \cref{tab:v1v2}. La v1 invirtió la suma con un salto
+de $630$, que no es el de ninguna de las dos capas: el brillo del snare agudo, analizado con salto
+$500$, se estira hasta unos $0.26$ s y ya no decae. Justo la caída rápida es lo que define a un
+snare.}
+
+\ejemplofz{pad}{Pad}{Los graves del pad grave (60 a 500 Hz) con la zona media del pad tranquilo
+(700 Hz a 4 kHz), 16 s. Las columnas casi coinciden, pero los renglones de la capa con $N=1000$ se
+repitieron cuatro veces (\cref{prop:renglones-v1}). En la v1, esa capa casi desaparece: de sus
+armónicos solo quedan unas líneas débiles cerca de 1 kHz. En la v2 llenan toda su selección.}
+
+\ejemplofz{pluck}{Pluck}{Los graves de la campana (hasta 200 Hz) con el pluck del sintetizador
+(200 Hz a 4 kHz). Es el ejemplo en el que las dos versiones más se parecen: el contenido agudo
+está casi todo en una sola capa.}
+
+\ejemplofz{kicksynth}{Kicksynth}{El cuerpo del kick distorsionado (hasta 120 Hz) bajo el
+sintetizador (50 Hz a 4 kHz). Las columnas del kick se estiraron de 89 a 276, y la inversión con un
+solo salto emborrona los armónicos del sintetizador. En la v2 se ven definidos y con más contenido
+arriba de 1 kHz.}
+
+\ejemplofz{attack-pad}{Attack pad}{El ataque de la campana (70 a 600 Hz) que florece en el pad
+tranquilo (400 Hz a 4 kHz, desde 0.3 s). Las mallas comparten el salto, pero la inversión de la v1
+usó $491$ en vez de $500$: cada fragmento cae unas muestras antes de donde debería, y sus fases ya
+no coinciden con las de sus vecinos.}
+
+\ejemplofz{percussion}{Percussion}{El cuerpo del kick acústico (hasta 120 Hz) con el snare agudo
+(200 Hz a 8 kHz), las dos capas con la misma malla. Aun así, la v1 estiró las columnas del snare de
+40 a 59, y su energía aguda se atenúa (\cref{prop:peine-v1}).}
+
+\begin{estudio}
+\textbf{De punta a punta.} El flujo que mejor funciona en Fourierizer, a la luz de todo el
+documento:
+\begin{enumerate}
+  \item \emph{Elige los sonidos por lo que aportan al plano.} Uno que aporte ataque, otro cuerpo,
+        otro brillo o textura. Las selecciones que no se traslapan se suman sin enmascararse
+        (\cref{cap:sonido}).
+  \item \emph{Elige la malla de cada capa según su material} (\cref{cap:ventanas,cap:stft}):
+        corta para los golpes y larga para lo sostenido. Si una capa necesita las dos cosas,
+        multirresolución. Las mallas de las capas no se afectan entre sí.
+  \item \emph{Selecciona con bordes suaves y fades} (\cref{cap:mascaras}). Un borde duro casi
+        nunca suena mejor, y el ``ruido musical'' que produce es difícil de quitar después.
+  \item \emph{Afina con tono, ganancia y retraso} (\cref{cap:transformaciones}) y, si la suma no
+        basta, prueba \textit{Max}, \textit{Cross} o \textit{Product} (\cref{cap:operaciones}).
+  \item \emph{Elige el Root y el modo de reproducción} (\cref{cap:instrumento}). Tape para sonidos
+        cortos o cuando el cambio de duración es parte del efecto; Spectral para pads y texturas
+        que deben durar lo mismo en todas las notas.
+  \item \emph{Itera.} Manda el resultado a una capa y vuelve a seleccionar sobre él. Cada vuelta
+        es una nueva aplicación del \cref{alg:sum}, y las tomas guardan de dónde salió cada sonido.
+\end{enumerate}
+\end{estudio}

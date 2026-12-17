@@ -348,7 +348,7 @@ Tamaño relativo: S / M / L. Cada hito cierra con: demo o entregable, nota en `d
 | **H7 · Capas pro** (historial de tomas implementado 2026-11-14, ver [bitácora](../learning/bitacora/H7-takes.md)) | Control fino | Pitch y offset por capa, iteraciones ("→ Slot" + historial), presets | Ronda de feedback #2 | M |
 | **H8 · Selección avanzada + multirresolución + captura** (armónica, varita y Capture implementadas 2026-11-14, ver [bitácora](../learning/bitacora/H8-seleccion-captura.md); pincel, booleanas y multirresolución pendientes) | Versatilidad | Pincel, armónica (f₀·k), varita, booleanas; multirresolución por bandas; plugin compañero **Fourierizer Capture** + navegador de capturas | Ronda de feedback #3 | L |
 | **H9 · Operaciones v2.1** (decidido 2026-11-12: **Sum, Max, Cross y Product** entran desde la v2.0; Subtract se descarta) | Nuevas síntesis | Cross-synthesis, máximo espectral, etc. Se prueban primero en el demo web (puede adelantarse desde H3); en C++ solo las que te convenzan | Tu veredicto auditivo | M |
-| **H10 · Release 2.0** | Que tus amigos lo usen | Instaladores Win/Mac, licencia decidida, firma (según §3.8), página de descarga, manual de usuario, **documento teórico final en PDF (español) + traducción al inglés** | Un amigo con Mac y uno con Windows lo instalan solos | M |
+| **H10 · Release 2.0** (licencia AGPLv3, instaladores sin firma y manual en español hechos 2026-11-15; videos aprobados 2026-12-16; documento teórico completo en español 2026-12-16) | Que tus amigos lo usen | Instaladores Win/Mac, licencia decidida, firma (según §3.8), página de descarga, manual de usuario, **documento teórico final en PDF (español) + traducción al inglés** | Un amigo con Mac y uno con Windows lo instalan solos | M |
 | **H11 · Fábrica de plugins** | Reutilizar todo esto | Repo plantilla aparte + **skills de Claude** (§12) | Crear un plugin nuevo "vacío" desde la plantilla en minutos | M |
 
 **Orden.** H0 y H1 en paralelo → H2 → H3 (el demo puede adelantarse a H4) → H4 → **H5 (v2.0)** → H6 (Spectral) → H7 a H11 según prioridades.
@@ -428,7 +428,8 @@ Durante el proyecto se registran **tus preferencias de desarrollo** (estructura,
 
 ## 13. Decisiones abiertas (te toca)
 
-1. **Licencia** del código (open source o cerrado). Se puede decidir hasta H10, pero condiciona cómo se usa JUCE.
-2. **¿Qué operaciones además de la suma entran?** Se decide después de probarlas en el demo web (D9).
+Ninguna por ahora.
+
+*Resueltas el 2026-11-15:* licencia (**AGPLv3**, la de JUCE 8; ver `LICENSE` y `THIRD_PARTY_NOTICES.md`). *Resuelta el 2026-11-12:* operaciones de la v2.0 (Sum, Max, Cross y Product; H9).
 
 *Resueltas el 2026-11-12:* idioma del documento teórico (D16), sonidos de prueba (D18), cuarto color (D19), switch Tape/Spectral (D2).

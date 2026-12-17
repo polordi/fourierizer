@@ -1,3 +1,256 @@
 \chapter{Sonido, señal y percepción}\label{cap:sonido}
 
-\enproceso{Versión condensada del capítulo 1 de la tesis (física del sonido, notas y frecuencias, timbre), más psicoacústica: percepción logarítmica de la altura, bandas críticas (Bark/ERB), sonoridad y enmascaramiento. Justifica por qué el eje de frecuencia de Fourierizer es logarítmico.}
+Fourierizer trabaja con números, pero su materia prima es lo que oímos. Este capítulo fija el
+vocabulario que usa el resto del documento: qué es un sonido, cómo se describe con frecuencias,
+cómo se relacionan las frecuencias con las notas y qué hace el oído con todo eso. La última parte,
+la psicoacústica, explica varias decisiones de diseño del instrumento. La más visible es que su eje
+de frecuencia sea logarítmico.
+
+\section{El sonido como señal}
+
+Un objeto que vibra empuja el aire que lo rodea y produce zonas alternadas de compresión y de
+expansión que viajan a unos $343\,\mathrm{m/s}$. En el aire, las partículas oscilan en la misma
+dirección en la que viaja la onda: el sonido es una onda \emph{longitudinal}. Lo que llega al oído
+(o al micrófono) en un punto fijo es la desviación de la presión respecto de la presión
+atmosférica, una función del tiempo
+\[
+  x:\R\to\R,\qquad t\mapsto x(t).
+\]
+A esa función la llamamos \emph{señal}. Todo lo que Fourierizer hace ocurre sobre una versión
+muestreada de ella, $x[n]=x(n/\Fs)$, donde $\Fs$ es la frecuencia de muestreo. Qué se pierde y qué
+no al muestrear es tema del \cref{cap:fourier}.
+
+\paragraph{La sinusoide.} La señal más simple es
+\[
+  x(t)=A\cos(2\pi f t+\phi),
+\]
+con \emph{amplitud} $A>0$, \emph{frecuencia} $f$ en hertz (ciclos por segundo) y \emph{fase}
+$\phi\in[0,2\pi)$. El \emph{periodo} es $T=1/f$ y la \emph{longitud de onda} es
+$\lambda=c/f$, donde $c$ es la velocidad del sonido. Un oído joven percibe frecuencias entre unos
+$20\Hz$ y $20\,000\Hz$: longitudes de onda de $17\,\mathrm{m}$ a $1.7\,\mathrm{cm}$. Por eso los
+graves rodean los obstáculos y los agudos no. Una sinusoide suena como un \emph{tono puro}, sin
+timbre. Es el silbido de un diapasón o de un oscilador.
+
+\section{Decibeles}
+
+El oído responde a presiones que van de unos $20\,\mu\mathrm{Pa}$ (el umbral de audición a
+$1\,\mathrm{kHz}$) a unos $20\,\mathrm{Pa}$ (el umbral del dolor): un factor de un millón. Para
+manejar ese rango se usa una escala logarítmica.
+
+\begin{definicion}
+El \emph{nivel} de una amplitud $A$ respecto de una referencia $A_0$ es
+\[
+  20\log_{10}\frac{A}{A_0}\ \mathrm{dB},
+\]
+o, en términos de potencia ($P\propto A^2$), $10\log_{10}(P/P_0)\ \mathrm{dB}$; las dos fórmulas
+coinciden. En acústica, $A_0=20\,\mu\mathrm{Pa}$ y el nivel se llama \emph{nivel de presión sonora}
+(dB SPL). En audio digital, la referencia es la amplitud máxima representable y el nivel se
+expresa en \emph{dBFS} (\emph{decibels full scale}): $0$ dBFS es el máximo y todo lo demás es
+negativo.
+\end{definicion}
+
+Tres equivalencias que conviene tener a la mano:
+\begin{itemize}
+  \item Duplicar la amplitud suma $20\log_{10}2\approx6.02\dB$. Duplicar la potencia, por ejemplo
+        tocar dos fuentes iguales pero no correlacionadas, suma $3.01\dB$.
+  \item $-20\dB$ es una décima de la amplitud; $-60\dB$, una milésima.
+  \item Los niveles de los espectrogramas de este documento y de Fourierizer son dB relativos al
+        máximo del sonido: el punto más fuerte vale $0$ y el resto, negativo.
+\end{itemize}
+
+\section{Parciales, armónicos y ruido}
+
+Casi ningún sonido es una sinusoide. Un sonido estable se describe bien como una suma de ellas,
+\begin{equation}\label{eq:parciales}
+  x(t)=\sum_{j}A_j\cos(2\pi f_j t+\phi_j),
+\end{equation}
+y cada sumando es una \emph{parcial}. Que casi cualquier señal admita una descomposición de este
+tipo es el contenido del análisis de Fourier (\cref{cap:fourier}).
+
+\begin{definicion}
+Un sonido es \emph{armónico} si sus parciales están en los múltiplos enteros de una frecuencia
+$f_0$, $f_j=jf_0$. A $f_0$ se le llama \emph{fundamental} y a $jf_0$, el \emph{$j$-ésimo armónico}.
+\end{definicion}
+
+Una suma armónica es periódica con periodo $1/f_0$, y el oído le asigna la altura de $f_0$
+aunque la fundamental no esté presente (la \emph{fundamental ausente}: un bajo se ``oye'' en una
+bocina pequeña que no reproduce su fundamental). Los instrumentos de cuerda frotada, de viento y la
+voz son casi exactamente armónicos. Otros no lo son:
+\begin{itemize}
+  \item En una cuerda de piano, la rigidez del acero sube un poco las parciales altas:
+        $f_j\approx jf_0\sqrt{1+Bj^2}$, con un coeficiente de inarmonicidad $B$ pequeño
+        (entre $10^{-4}$ y $10^{-3}$ en el registro medio) \cite{fletcher1962}. Esa ligera desafinación es parte del sonido
+        de un piano.
+  \item Las campanas, las placas y las membranas tienen parciales sin relación entera. Su
+        altura es ambigua o múltiple.
+  \item El \emph{ruido} (la lluvia, una $s$, un platillo) no tiene parciales aisladas. Su energía
+        se reparte de forma continua en bandas anchas de frecuencia.
+\end{itemize}
+
+\begin{estudio}
+En un espectrograma, los tres casos se reconocen a simple vista. Un sonido armónico se ve como
+líneas horizontales igualmente espaciadas (en un eje lineal) o cada vez más juntas hacia arriba (en
+el eje logarítmico de Fourierizer). Un sonido inarmónico, como líneas sin patrón. El ruido, como
+una mancha. Las herramientas de selección siguen esa clasificación: el \emph{peine armónico}
+(\cref{cap:mascaras}) para el primero, el lazo y la varita para los otros dos.
+\end{estudio}
+
+\section{Notas y frecuencias}
+
+La música occidental divide la octava en doce semitonos iguales (\emph{temperamento igual}). En la
+convención MIDI, la nota $p\in\{0,\dots,127\}$ tiene fundamental
+\begin{equation}\label{eq:midi}
+  f(p)=440\cdot2^{(p-69)/12}\Hz,
+\end{equation}
+de modo que $p=69$ es La$_4$ ($440\Hz$), $p=60$ es Do$_4$ (el Do central, $261.6\Hz$) y subir
+$12$ notas duplica la frecuencia. El \emph{intervalo} entre dos frecuencias se mide por su cociente:
+\[
+  \text{semitonos}(f_1,f_2)=12\log_2\frac{f_2}{f_1},\qquad
+  \text{cents}(f_1,f_2)=1200\log_2\frac{f_2}{f_1}.
+\]
+Un semitono es un cociente de $2^{1/12}\approx1.0595$; un cent es la centésima parte de un
+semitono.
+
+\begin{proposicion}\label{prop:intervalos}
+En la coordenada $\varphi=\log_2 f$, un intervalo musical es una distancia: subir $s$ semitonos
+es sumar $s/12$ a $\varphi$, sin importar la frecuencia de partida. En cambio, el ancho en hertz
+de un semitono centrado en $f$ es
+\[
+  \Delta_{\text{st}}(f)=f\bigl(2^{1/24}-2^{-1/24}\bigr)\approx0.0578\,f,
+\]
+que crece en proporción a $f$.
+\end{proposicion}
+
+\begin{proof}
+$\log_2(2^{s/12}f)=\log_2 f+s/12$. Para la segunda parte, el semitono centrado en $f$ va de
+$2^{-1/24}f$ a $2^{1/24}f$.
+\end{proof}
+
+Esta proposición es la razón de que el eje vertical de Fourierizer sea $\varphi=\log_2 f$, y de
+que las selecciones se guarden en esa coordenada (\cref{cap:mascaras}). Una franja de un semitono
+de alto mide lo mismo en la pantalla en los graves y en los agudos, y un peine armónico se ve
+igual en cualquier nota, solo desplazado.
+
+\paragraph{El precio de una malla lineal.} La STFT, en cambio, mide la frecuencia en una malla
+\emph{lineal}: sus bins están separados por $\Fs/N$ hertz en todo el rango
+(\cref{cap:stft}). Con $\Fs=48\,000$ y $N=4096$, son $11.7\Hz$. La
+\cref{prop:intervalos} dice que un semitono mide menos que eso por debajo de unos $200\Hz$: en la
+octava más grave del piano, varios semitonos caen en el mismo bin. En los agudos ocurre lo
+contrario: a $5\,\mathrm{kHz}$, un semitono abarca unos $25$ bins. La \cref{fig:bandas} lo muestra.
+Ventanas largas para los graves y cortas para los agudos es justo lo que hace la multirresolución
+(\cref{cap:multirresolucion}).
+
+\section{Timbre}
+
+Dos instrumentos que tocan la misma nota al mismo volumen todavía suenan distintos. A esa
+diferencia se le llama \emph{timbre}. No es una magnitud, sino un conjunto de rasgos. Los más
+importantes para nosotros son tres:
+\begin{enumerate}
+  \item \textbf{La envolvente espectral:} cómo se reparte la energía entre las parciales. Un
+        clarinete tiene armónicos impares fuertes y pares débiles. Una trompeta tiene muchos
+        armónicos agudos intensos. En la voz, la envolvente tiene picos fijos, los
+        \emph{formantes}, que no se mueven con la nota y distinguen una vocal de otra.
+  \item \textbf{La evolución temporal:} el ataque, el decaimiento y el sostenido de cada parcial.
+        En un piano, los armónicos agudos se apagan antes que los graves. Si se le quita el ataque
+        a un piano grabado, se vuelve difícil de reconocer.
+  \item \textbf{Las partes que no son parciales:} el ruido del arco, el soplo de una flauta o el
+        golpe del martillo.
+\end{enumerate}
+Un espectrograma muestra los tres a la vez: es una \emph{imagen del timbre}. Esa es la idea de la
+que nace Fourierizer: si el timbre es una imagen, se puede recortar y combinar como una imagen.
+Seleccionar el ataque de un sonido y el cuerpo de otro (\cref{cap:fourierizer}) es, literalmente,
+combinar los rasgos 1 y 2 de dos timbres. Las operaciones \emph{Cross} y \emph{Product}
+(\cref{cap:operaciones}) separan además la envolvente espectral de la estructura fina.
+
+\section{Lo que hace el oído}
+
+El oído no es un analizador de Fourier perfecto. Las tres propiedades siguientes explican casi
+todas las sorpresas que da Fourierizer al pasar de lo que se ve a lo que se oye.
+
+\subsection{Bandas críticas}
+
+La cóclea separa el sonido en frecuencias, pero con una resolución limitada: se comporta como un
+banco de filtros pasabanda traslapados, los \emph{filtros auditivos}. Dos parciales que caen en el
+mismo filtro no se oyen como dos alturas, sino como una sola con \emph{batimiento} (si están muy
+cerca) o \emph{aspereza} (si están algo más lejos). Una medida estándar del ancho de esos filtros
+es el \emph{ancho de banda rectangular equivalente}~\cite{glasberg1990},
+\begin{equation}\label{eq:erb}
+  \mathrm{ERB}(f)=24.7\left(\frac{4.37f}{1000}+1\right)\Hz .
+\end{equation}
+A $1\,\mathrm{kHz}$ vale unos $133\Hz$, poco más de dos semitonos. Por debajo de $500\Hz$ se queda
+entre $25$ y $80\Hz$. En los graves, por lo tanto, un solo filtro auditivo abarca varios
+semitonos. La escala de Bark~\cite{zwicker2007} es una medida parecida, con 24 bandas en el rango
+audible.
+
+Ojo: el ancho de banda crítica no es la precisión con la que oímos la altura. Distinguimos
+diferencias de altura de unos pocos cents, mucho menores que un filtro auditivo, porque el oído
+estima la altura combinando varios filtros y la periodicidad de la señal. Las bandas críticas
+gobiernan otra cosa: cuándo dos componentes \emph{interactúan} (se funden, baten o se tapan) y
+cuándo se oyen por separado.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{generated/bandas.pdf}
+  \caption{Tres anchos en función de la frecuencia: el de un filtro auditivo (ERB), el de un
+  semitono y el de un bin de la STFT. Un filtro auditivo siempre es más ancho que un semitono. El
+  bin tiene un ancho fijo: en los agudos es mucho más fino que un semitono, y en los graves, más
+  grueso.}
+  \label{fig:bandas}
+\end{figure}
+
+\subsection{Sonoridad}
+
+La \emph{sonoridad} (\emph{loudness}) es la intensidad percibida, y no depende solo del nivel. Las
+\emph{curvas de igual sonoridad}~\cite{iso226} muestran que el oído es más sensible entre $2$ y
+$5\,\mathrm{kHz}$ y mucho menos en los graves: a niveles bajos, un tono de $50\Hz$ necesita unos
+$25$ a $35\dB$ más que uno de $1\,\mathrm{kHz}$ para sonar igual de fuerte. Como regla, subir $10\dB$
+se percibe como duplicar la sonoridad~\cite{moore2012}.
+
+\begin{estudio}
+\textbf{Compara a igual volumen.} Entre dos versiones de un sonido, el oído casi siempre prefiere la
+más fuerte, aunque sea peor. Por eso Fourierizer normaliza cada resultado a un pico de $-0.3$ dBFS:
+al cambiar una selección, el nivel no ``premia'' a una versión sobre otra. Por la misma razón, si
+quitas los graves de un sonido y suena ``más débil'', no siempre perdió algo importante: solo
+perdió energía donde el oído es menos sensible.
+\end{estudio}
+
+\subsection{Enmascaramiento}
+
+Un sonido fuerte vuelve inaudible a uno débil cercano: lo \emph{enmascara}.
+\begin{itemize}
+  \item \textbf{En frecuencia} (enmascaramiento simultáneo), el efecto es fuerte dentro de la banda
+        crítica del sonido fuerte y se extiende más hacia arriba que hacia abajo: los graves tapan
+        a los agudos más que al revés.
+  \item \textbf{En el tiempo}, un golpe fuerte tapa lo que viene justo después, durante unos
+        $100$ a $200$ ms (\emph{posenmascaramiento}), y también, aunque menos, lo que viene justo
+        antes, unos $5$ a $20$ ms (\emph{preenmascaramiento})~\cite{zwicker2007}.
+\end{itemize}
+El enmascaramiento tiene dos consecuencias prácticas para Fourierizer. La primera: mucho de lo que
+se ve en un espectrograma no se oye. La segunda, menos obvia: \emph{quitar} algo puede hacer
+audible lo que estaba tapado. El preenmascaramiento corto también explica por qué el \emph{pre-eco}
+de las máscaras (\cref{cap:mascaras}) se oye: es energía que aparece antes de un ataque, donde el
+oído casi no está protegido.
+
+\begin{estudio}
+\textbf{Lo que el espectrograma no te dice.}
+\begin{itemize}
+  \item Si una selección incluye una parcial fuerte, las débiles que la rodean (en la misma banda
+        crítica) casi no aportan. Seleccionarlas con cuidado rara vez cambia el resultado.
+  \item Al revés: si quitas la fundamental de un pad, aparecen detalles que antes no oías, como el
+        ruido del arco, armónicos altos o reverberación. No es un artefacto. Estaban ahí,
+        enmascarados.
+  \item En la suma de capas (\cref{cap:operaciones}), la capa más fuerte enmascara a la débil donde
+        se traslapan. Si una capa ``desaparece'' en la mezcla, súbele la ganancia o mueve su
+        selección a una zona del plano que la otra no ocupe.
+\end{itemize}
+\end{estudio}
+
+\section{Del aire al archivo}
+
+Un archivo de audio guarda las muestras $x[n]$ de una o más señales (los \emph{canales}) a una
+frecuencia $\Fs$, típicamente $44.1$ o $48\,\mathrm{kHz}$. Fourierizer convierte cada sonido que se
+carga a la frecuencia de su proyecto, $48\,\mathrm{kHz}$, con un remuestreador de banda limitada
+(\cref{cap:transformaciones}). Así todas las capas comparten la misma escala de tiempo y de
+frecuencia. Un sonido estéreo tiene dos canales, izquierdo ($L$) y derecho ($R$). Fourierizer
+dibuja el espectrograma del canal medio $(L+R)/2$ y aplica la misma máscara a los dos canales, así
+que una selección conserva la imagen estéreo del sonido original.
