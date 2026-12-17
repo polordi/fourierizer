@@ -87,7 +87,12 @@ jobs:
         shell: bash
         run: |
           curl -sSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval_zip }}"
-          unzip -q -o pluginval.zip -d pluginval
+          # The Windows runner image no longer ships unzip; CMake's tar reads zip files too.
+          if command -v unzip >/dev/null; then
+            unzip -q -o pluginval.zip -d pluginval
+          else
+            mkdir -p pluginval && (cd pluginval && cmake -E tar xf ../pluginval.zip)
+          fi
 
       - name: Validate plugins
         shell: bash
